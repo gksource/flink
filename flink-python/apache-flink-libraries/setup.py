@@ -21,6 +21,7 @@ import glob
 import io
 import os
 import platform
+import re
 import subprocess
 import sys
 from shutil import copytree, copy, rmtree
@@ -61,8 +62,11 @@ else:
     version_file = os.path.join(this_directory, 'pyflink/version.py')
 
 try:
-    exec(open(version_file).read())
-except IOError:
+    with io.open(version_file, 'r', encoding='utf-8') as f:
+        # Only read the version string instead of executing the file content.
+        __version__ = re.search(
+            r'^__version__\s*=\s*[\'"]([^\'"]+)[\'"]', f.read(), re.MULTILINE).group(1)
+except (IOError, AttributeError):
     print("Failed to load PyFlink version file for packaging. " +
           "'%s' not found!" % version_file,
           file=sys.stderr)
@@ -98,7 +102,13 @@ try:
             print("Temp path for symlink to parent already exists {0}".format(TEMP_PATH),
                   file=sys.stderr)
             sys.exit(-1)
-        flink_version = ET.parse("../../pom.xml").getroot().find(
+        with io.open("../../pom.xml", 'r', encoding='utf-8') as pom_file:
+            pom_content = pom_file.read()
+        # Refuse DTD/entity declarations to avoid XML entity expansion attacks.
+        if "<!DOCTYPE" in pom_content or "<!ENTITY" in pom_content:
+            print("Unexpected DTD or entity declaration in pom.xml", file=sys.stderr)
+            sys.exit(-1)
+        flink_version = ET.fromstring(pom_content).find(
             'POM:version',
             namespaces={
                 'POM': 'http://maven.apache.org/POM/4.0.0'
